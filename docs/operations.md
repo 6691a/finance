@@ -511,7 +511,8 @@ flowchart LR
 - **첨부 파일.** homelab RustFS(S3)의 버킷 `finance`입니다. 키는 `document_attachment.storage_path` 그대로이고,
   접속 정보는 `FILE_STORE_S3_ENDPOINT`·`FILE_STORE_S3_BUCKET`·`FILE_STORE_S3_ACCESS_KEY_ID`·`FILE_STORE_S3_SECRET_ACCESS_KEY`
   (Secret `airflow/airflow-file-store`)입니다. 2026-12-13에 NAS NFS(`K3S/airflow-files`)에서 같은 키로 옮겼습니다.
-- **로그.** `/opt/airflow/logs`는 NAS의 NFS 폴더(`K3S/airflow-logs`)입니다. 차트의 log groomer가 30일 지난 것을 지웁니다.
+- **로그.** 태스크 로그는 homelab RustFS(S3)의 `s3://airflow-logs/finance/`입니다(`remote_logging`, Connection `rustfs_logs`).
+  버킷 수명 주기 규칙이 6개월(180일) 지난 것을 지웁니다. 2026-12-13에 NAS NFS(`K3S/airflow-logs`)에서 옮겼고 NFS 볼륨은 이제 없습니다.
 - **Airflow UI.** https://airflow.playhub.kr(tailnet 전용), 로그인은 Airflow 계정입니다(SSO는 2026-12-13에 걷어냄).
 - **마이그레이션.** 운영 DB에 적용할 때는 개발 PC(tailnet)의 `config.yaml`에서 migration이 켜진 alias의 `url`을
   `100.82.170.74:5432`(운영 계정)로 두고 평소처럼 `just migrate upgrade head`를 실행합니다.

@@ -79,8 +79,8 @@ CPU를 같이 쓰는 DAG이 생기면 같은 pool에 물린다.
 ## 필요한 환경
 
 - `CONNECTION_ID`가 가리키는 Airflow 연결. 접속 정보는 `AIRFLOW_CONN_FINANCE`가 갖는다.
-- **`FILE_ROOT`(`/opt/airflow/files`)가 마운트돼 있어야 한다.** 없으면 태스크를 즉시
-  실패시킨다 — 조용히 건너뛰면 큐만 돌고 텍스트는 한 건도 안 남는데 성공으로 표시된다.
+- **첨부 저장소가 있어야 한다**(`document_body_hourly`와 같은 `dag_common.file_store`). 없으면
+  태스크를 즉시 실패시킨다 — 조용히 건너뛰면 큐만 돌고 텍스트는 한 건도 안 남는데 성공으로 표시된다.
 - 이미지에 PyMuPDF(`==1.28.2`)가 들어 있어야 한다.
 - **Airflow pool `pdf_parse`(슬롯 1).** 코드로 생기지 않는다 — UI나 `airflow pools set`으로
   만든다. 없으면 태스크가 scheduled에 멈춘 채 `non-existent pool` 경고만 남고 실패도 경보도
@@ -93,11 +93,9 @@ from datetime import timedelta
 
 import pendulum
 from airflow.sdk import Param, dag, task
-from airflow.sdk.exceptions import AirflowFailException
 
 from modules import dag_common
 from modules.collectors.document.pdf import (
-    DEFAULT_FILE_ROOT,
     AttachmentPdfParser,
     pending_attachments,
 )
@@ -139,12 +137,7 @@ SETTLED_BAD_STATUSES = ("failed", "unsupported")
 def document_attachment_parse_hourly():
     @task(task_display_name="첨부 PDF 파싱", pool="pdf_parse")
     def parse(**context) -> int:
-        file_root = DEFAULT_FILE_ROOT
-        if not file_root.is_dir():
-            # 마운트가 없는데 조용히 넘기면 큐만 돌고 텍스트는 한 건도 안 남는다.
-            raise AirflowFailException(f"{file_root} is not mounted; attach the file volume first")
-
-        parser = AttachmentPdfParser(file_root)
+        parser = AttachmentPdfParser(dag_common.file_store())
         batch_size = int(context["params"]["batch_size"])
 
         with closing(dag_common.connection()) as connection:

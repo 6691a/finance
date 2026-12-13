@@ -76,14 +76,11 @@ from modules.collectors.document.documents import (
     fetch_url,
     normalize_text,
 )
+from modules.collectors.document.file_store import FileStore
 from modules.db import Connection, Cursor
 from modules.sql import read_sql
 
 logger = logging.getLogger(__name__)
-
-# 파일을 두는 뿌리. NAS 디렉터리를 이 경로로 마운트한다. DB에는 이 뿌리를 뺀 상대경로만
-# 남아서, 마운트 지점이 바뀌어도 행을 고치지 않는다.
-DEFAULT_FILE_ROOT = Path("/opt/airflow/files")
 
 # 본문이 아니라 화면 장식이라 통째로 지운다. 태그만 벗기면 CSS와 메뉴가 본문 앞에 붙는다.
 #
@@ -425,18 +422,14 @@ def pending_bodies(connection: Connection, limit: int) -> tuple[BodyCandidate, .
 
 
 class DocumentBodyCollector:
-    """문서 본문과 첨부 수집기. 파일을 두는 뿌리를 들고 돈다.
+    """문서 본문과 첨부 수집기. 첨부를 두는 저장소를 들고 돈다.
 
-    뿌리는 실행 동안 안 변하고 메서드마다 다시 들어갈 값이라 생성자가 받는다. 문서는
+    저장소는 실행 동안 안 변하고 메서드마다 다시 들어갈 값이라 생성자가 받는다. 문서는
     호출마다 바뀌므로 메서드 인자다.
     """
 
-    def __init__(self, file_root: Path = DEFAULT_FILE_ROOT) -> None:
-        self._file_root = file_root
-
-    @property
-    def file_root(self) -> Path:
-        return self._file_root
+    def __init__(self, store: FileStore) -> None:
+        self._store = store
 
     def collect(self, candidate: BodyCandidate) -> DocumentBody:
         """문서 페이지를 한 번 받아 본문과 첨부 주소를 알아낸다. **파일은 아직 안 받는다.**
@@ -486,10 +479,10 @@ class DocumentBodyCollector:
         position: int,
         now: datetime | None = None,
     ) -> Attachment:
-        """첨부 하나를 받아 파일로 두고 그 자리를 돌려준다. **크기 상한은 없다.**
+        """첨부 하나를 받아 저장소에 두고 그 키를 돌려준다. **크기 상한은 없다.**
 
-        **경로가 문서를 가리킨다** — `documents/<출처>/<문서ID>/<순서>.<확장자>`. 문서 하나가
-        폴더 하나라 디스크만 보고도 어느 출처의 무엇인지 안다. 내용 해시로 두면 중복 파일이
+        **키가 문서를 가리킨다** — `documents/<출처>/<문서ID>/<순서>.<확장자>`. 문서 하나가
+        폴더 하나라 저장소만 보고도 어느 출처의 무엇인지 안다. 내용 해시로 두면 중복 파일이
         한 벌로 줄지만 `00/00ab3f….pdf`가 되어 매번 DB를 조회해야 무엇인지 알 수 있고,
         **겹치는 파일이 얼마나 되는지는 재 본 적이 없다.** 안 잰 이득을 위해 읽기 어려운
         경로를 고르지 않는다. 중복이 문제가 되면 `sha256` 컬럼으로 조회해 찾는다.
@@ -513,15 +506,13 @@ class DocumentBodyCollector:
             / str(candidate.id)
             / f"{position}{_suffix(filename, media_type)}"
         )
-        destination = self._file_root / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(payload)
+        self._store.write(relative.as_posix(), payload)
 
         return Attachment(
             position=position,
             kind="file",
             url=url,
-            storage_path=str(relative),
+            storage_path=relative.as_posix(),
             filename=filename,
             media_type=media_type,
             byte_size=len(payload),

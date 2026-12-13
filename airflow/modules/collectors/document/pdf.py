@@ -76,6 +76,7 @@ y축 하나로 정렬하면 2단 조판에서 두 단이 줄 단위로 섞인다
 import hashlib
 import logging
 import re
+import tempfile
 from collections import Counter
 from math import ceil
 from pathlib import Path
@@ -83,13 +84,11 @@ from pathlib import Path
 import pymupdf
 from pydantic import BaseModel, ConfigDict
 
+from modules.collectors.document.file_store import FileStore
 from modules.db import Connection
 from modules.sql import read_sql
 
 logger = logging.getLogger(__name__)
-
-# 컨테이너가 첨부를 두는 자리. `document_attachment.storage_path`가 이 아래의 상대경로다.
-DEFAULT_FILE_ROOT = Path("/opt/airflow/files")
 
 # 파서 이름과 판. **규칙이나 아래 상수가 바뀌면 올린다** — 어느 첨부를 다시 파싱할지
 # 판정하는 값이 이것이다.
@@ -274,11 +273,11 @@ def pending_attachments(connection: Connection, limit: int) -> tuple[ParseCandid
 class AttachmentPdfParser:
     """첨부 파일 하나를 열어 텍스트를 만든다.
 
-    생성자가 받는 것은 **그 실행 동안 안 변하는 것 하나**(파일 뿌리)다. 첨부는 메서드 인자다.
+    생성자가 받는 것은 **그 실행 동안 안 변하는 것 하나**(첨부 저장소)다. 첨부는 메서드 인자다.
     """
 
-    def __init__(self, file_root: Path = DEFAULT_FILE_ROOT) -> None:
-        self._file_root = file_root
+    def __init__(self, store: FileStore) -> None:
+        self._store = store
 
     def parse(self, candidate: ParseCandidate) -> ParsedAttachment:
         """첨부 하나를 읽어 결과를 돌려준다. DB에 쓰지 않는다.
@@ -286,9 +285,17 @@ class AttachmentPdfParser:
         읽은 파일의 SHA를 결과에 싣는다. 그것이 행의 `sha256`과 같을 때만 `store`가 갱신한다 —
         내용을 정확히 읽어도 그것이 이 문서에 붙었던 파일이라는 보장은 그 대조가 준다.
         """
-        path = self._file_root / candidate.storage_path
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        payload = self._store.read(candidate.storage_path)
+        digest = hashlib.sha256(payload).hexdigest()
 
+        # **바이트가 아니라 임시 파일로 연다.** 스트림으로 열면 MuPDF가 실패 사유를 "Failed to
+        # open stream" 한 줄로 뭉개서, 깨진 파일인지 못 따라가는 형식인지 가를 단서가 사라진다.
+        with tempfile.NamedTemporaryFile(suffix=Path(candidate.storage_path).suffix) as local:
+            local.write(payload)
+            local.flush()
+            return self._parse_file(candidate, Path(local.name), digest)
+
+    def _parse_file(self, candidate: ParseCandidate, path: Path, digest: str) -> ParsedAttachment:
         try:
             document = pymupdf.open(path)
         except (pymupdf.FileDataError, ValueError) as error:

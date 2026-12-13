@@ -37,9 +37,9 @@
 ## 필요한 환경
 
 - `CONNECTION_ID`가 가리키는 Airflow 연결. 접속 정보는 `AIRFLOW_CONN_FINANCE`가 갖는다.
-- **`FILE_ROOT`(`/opt/airflow/files`)가 마운트돼 있어야 한다.** NAS 디렉터리를 그 경로로
-  붙인다. 없으면 태스크를 즉시 실패시킨다 — 조용히 첨부를 건너뛰면 문서만 쌓이고 파일은
-  한 건도 안 남는데 태스크는 성공으로 표시된다.
+- **첨부 저장소가 있어야 한다** — 운영은 S3(`FILE_STORE_S3_*`, homelab RustFS), 로컬은
+  `/opt/airflow/files` 마운트(`dag_common.file_store`). 없으면 태스크를 즉시 실패시킨다 —
+  조용히 첨부를 건너뛰면 문서만 쌓이고 파일은 한 건도 안 남는데 태스크는 성공으로 표시된다.
 - 인증은 없다. 전부 공개 페이지다.
 """
 
@@ -49,11 +49,9 @@ from datetime import timedelta
 
 import pendulum
 from airflow.sdk import Param, dag, task
-from airflow.sdk.exceptions import AirflowFailException
 
 from modules import dag_common
 from modules.collectors.document.body import (
-    DEFAULT_FILE_ROOT,
     BodyCandidate,
     DocumentBody,
     DocumentBodyCollector,
@@ -96,12 +94,7 @@ DEFAULT_BATCH_SIZE = 200
 def document_body_hourly():
     @task(task_display_name="본문·첨부 수집")
     def collect(**context) -> int:
-        file_root = DEFAULT_FILE_ROOT
-        if not file_root.is_dir():
-            # 마운트가 없는데 조용히 넘기면 첨부가 한 건도 안 남는데 태스크는 성공으로 보인다.
-            raise AirflowFailException(f"{file_root} is not mounted; attach the file volume first")
-
-        collector = DocumentBodyCollector(file_root)
+        collector = DocumentBodyCollector(dag_common.file_store())
         batch_size = int(context["params"]["batch_size"])
 
         with closing(dag_common.connection()) as connection:

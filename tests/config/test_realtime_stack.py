@@ -24,7 +24,12 @@ def test_requirements_are_identical_between_local_and_prod():
 
 
 def test_dockerfiles_are_identical_between_local_and_prod():
-    assert payload_lines(LOCAL / "Dockerfile") == payload_lines(PROD / "Dockerfile")
+    """`COPY`만 다르다 — 빌드 컨텍스트가 달라 경로가 다르고, 운영만 `apps/`를 굽는다(2026-11-14)."""
+
+    def without_copy(path: Path) -> list[str]:
+        return [line for line in payload_lines(path) if not line.startswith("COPY ")]
+
+    assert without_copy(LOCAL / "Dockerfile") == without_copy(PROD / "Dockerfile")
 
 
 def test_env_samples_share_the_same_variable_names():

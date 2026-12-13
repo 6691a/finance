@@ -8,6 +8,12 @@ from modules.collectors.document.pdf import ParseCandidate, ParsedAttachment
 CANDIDATE = ParseCandidate(id=7, storage_path="documents/boj/1042/0.pdf")
 
 
+def use_directory_store(monkeypatch, root):
+    """S3 설정이 없으면 `dag_common.file_store`가 이 디렉터리를 쓴다."""
+    monkeypatch.delenv("FILE_STORE_S3_BUCKET", raising=False)
+    monkeypatch.setattr(dag_common, "DEFAULT_FILE_ROOT", root)
+
+
 class FakeConnection:
     def __init__(self) -> None:
         self.commits = 0
@@ -44,7 +50,7 @@ def run_parse(monkeypatch, tmp_path, *, waiting, parse, store=lambda result: 1, 
         connections.append(connection)
         return connection
 
-    monkeypatch.setattr(module, "DEFAULT_FILE_ROOT", tmp_path)
+    use_directory_store(monkeypatch, tmp_path)
     monkeypatch.setattr(module, "AttachmentPdfParser", FakeParser)
     monkeypatch.setattr(module, "pending_attachments", lambda connection, limit: waiting)
     monkeypatch.setattr(dag_common, "connection", fake_connection)
@@ -55,7 +61,7 @@ def run_parse(monkeypatch, tmp_path, *, waiting, parse, store=lambda result: 1, 
 
 def test_a_missing_file_mount_fails_the_task_immediately(monkeypatch, tmp_path):
     """마운트가 없는데 조용히 넘기면 큐만 돌고 텍스트는 한 건도 안 남는다."""
-    monkeypatch.setattr(module, "DEFAULT_FILE_ROOT", tmp_path / "not-mounted")
+    use_directory_store(monkeypatch, tmp_path / "not-mounted")
 
     task = module.document_attachment_parse_hourly.task_dict["parse"]
     with pytest.raises(AirflowFailException, match="not mounted"):

@@ -9,6 +9,12 @@ from modules.collectors.document.documents import DocumentGoneError, DocumentHTT
 CANDIDATE = BodyCandidate(id=11, source_slug="bbc_business", canonical_url="https://b.example/a")
 
 
+def use_directory_store(monkeypatch, root):
+    """S3 설정이 없으면 `dag_common.file_store`가 이 디렉터리를 쓴다."""
+    monkeypatch.delenv("FILE_STORE_S3_BUCKET", raising=False)
+    monkeypatch.setattr(dag_common, "DEFAULT_FILE_ROOT", root)
+
+
 class FakeConnection:
     def __init__(self) -> None:
         self.commits = 0
@@ -60,7 +66,7 @@ def run_collect(monkeypatch, tmp_path, *, waiting, collect, download=None, batch
         connections.append(connection)
         return connection
 
-    monkeypatch.setattr(module, "DEFAULT_FILE_ROOT", tmp_path)
+    use_directory_store(monkeypatch, tmp_path)
     monkeypatch.setattr(module, "DocumentBodyCollector", FakeCollector)
     monkeypatch.setattr(module, "pending_bodies", lambda connection, limit: waiting)
     monkeypatch.setattr(dag_common, "connection", fake_connection)
@@ -75,7 +81,7 @@ def test_a_missing_file_mount_fails_the_task_immediately(monkeypatch, tmp_path):
 
     그런데도 태스크는 성공으로 표시된다 — 아무도 그 사실을 모른다.
     """
-    monkeypatch.setattr(module, "DEFAULT_FILE_ROOT", tmp_path / "not-mounted")
+    use_directory_store(monkeypatch, tmp_path / "not-mounted")
 
     task = module.document_body_hourly.task_dict["collect"]
     with pytest.raises(AirflowFailException, match="not mounted"):
@@ -192,7 +198,7 @@ def test_an_empty_queue_is_not_a_failure(monkeypatch, tmp_path):
 
 def test_the_batch_size_reaches_the_queue(monkeypatch, tmp_path):
     seen: list[int] = []
-    monkeypatch.setattr(module, "DEFAULT_FILE_ROOT", tmp_path)
+    use_directory_store(monkeypatch, tmp_path)
     monkeypatch.setattr(dag_common, "connection", lambda: FakeConnection())
     monkeypatch.setattr(
         module,

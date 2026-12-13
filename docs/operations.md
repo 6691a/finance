@@ -215,7 +215,7 @@ autogenerate 결과는 **반드시 열어서 확인합니다.**
 | `airflow/sql/` | `/opt/airflow/sql` | 쿼리 파일 |
 | `airflow/plugins/` | `/opt/airflow/plugins` | Airflow 플러그인 |
 | `airflow/config/` | `/opt/airflow/config` | Airflow 설정 |
-| `airflow/files/` | `/opt/airflow/files` | **코드가 아니라 데이터.** `document_body_hourly`가 받은 첨부 파일이 쌓이는 자리이고 `.gitkeep`만 커밋합니다 |
+| `airflow/files/` | `/opt/airflow/files` | **코드가 아니라 데이터.** 로컬 compose에서 `document_body_hourly`가 받은 첨부 파일이 쌓이는 자리이고 `.gitkeep`만 커밋합니다. 운영(k3s)은 이 디렉터리 대신 S3입니다 |
 
 Airflow는 `apps/`, `apps/core/`, `migrations/`를 **보지 못합니다.** DAG가 실행 시점에 import하는 코드는 전부 `airflow/` 아래 있어야 합니다.
 
@@ -437,8 +437,8 @@ airflow dags trigger mof_jgb_daily --conf '{\"source_file\": \"all\", \"observat
 시세와 금리는 값이지만 뉴스와 공식 발표는 글입니다. 글을 시세와 같은 좌표계에 올리는 것이 이 두 DAG의 일입니다.
 
 - [airflow/dags/document_ingestion_hourly.py](../airflow/dags/document_ingestion_hourly.py)가 매시 05분에 공식기관·언론 피드에서 문서를 발견해 `document`에 정규화합니다.
-- [airflow/dags/document_body_hourly.py](../airflow/dags/document_body_hourly.py)가 매시 15분에 `body_status`가 비어 있는 문서의 원문을 받아 본문을 채우고, 첨부 파일을 내려받아 `document_attachment`에 경로를 남기며, 기사가 영상이면 그 링크를 남깁니다. **이 DAG은 `/opt/airflow/files` 마운트를 요구하고 없으면 즉시 실패합니다.** 볼륨은 로컬·운영 compose가 `logs`와 같은 자리에 선언합니다.
-- [airflow/dags/document_attachment_parse_hourly.py](../airflow/dags/document_attachment_parse_hourly.py)가 매시 20분에 받아 둔 첨부 PDF에서 텍스트와 표를 뽑아 `document_attachment`의 `extracted_text`를 채웁니다. 외부 호출은 없습니다. 같은 마운트를 요구하고, **Airflow pool `pdf_parse`(슬롯 1)가 있어야 합니다.** pool은 코드로 생기지 않으며(UI 또는 `airflow pools set pdf_parse 1 "첨부 PDF 파싱"`), 없으면 태스크가 scheduled에 멈춘 채 스케줄러 경고만 남고 실패도 경보도 없습니다. 운영에는 있습니다(2026-09-01 확인).
+- [airflow/dags/document_body_hourly.py](../airflow/dags/document_body_hourly.py)가 매시 15분에 `body_status`가 비어 있는 문서의 원문을 받아 본문을 채우고, 첨부 파일을 내려받아 `document_attachment`에 경로를 남기며, 기사가 영상이면 그 링크를 남깁니다. **이 DAG은 첨부 저장소를 요구하고 없으면 즉시 실패합니다** — `FILE_STORE_S3_BUCKET`이 있으면 S3(운영), 없으면 `/opt/airflow/files` 마운트(로컬 compose). 고르는 곳은 `dag_common.file_store`입니다.
+- [airflow/dags/document_attachment_parse_hourly.py](../airflow/dags/document_attachment_parse_hourly.py)가 매시 20분에 받아 둔 첨부 PDF에서 텍스트와 표를 뽑아 `document_attachment`의 `extracted_text`를 채웁니다. 외부 호출은 없습니다. 같은 첨부 저장소를 요구하고, **Airflow pool `pdf_parse`(슬롯 1)가 있어야 합니다.** pool은 코드로 생기지 않으며(UI 또는 `airflow pools set pdf_parse 1 "첨부 PDF 파싱"`), 없으면 태스크가 scheduled에 멈춘 채 스케줄러 경고만 남고 실패도 경보도 없습니다. 운영에는 있습니다(2026-09-01 확인).
 - [airflow/dags/document_assessment_hourly.py](../airflow/dags/document_assessment_hourly.py)가 매시 25분에 아직 평가하지 않은 문서를 LLM에 보내 종목·지표 태그, 방향, 0~8점 점수와 근거를 받아 `document`, `document_instrument`, `document_indicator`에 저장합니다.
 
 **평가는 제목과 요약만 봅니다.** 본문을 채우기 시작한 뒤에도 그렇습니다(2026-08-30 결정). 본문의 소비자는 평가가 아니라 검색이고, `content_hash`도 제목과 요약만 보므로 본문이 바뀌어도 재평가가 돌지 않습니다.
@@ -508,9 +508,11 @@ flowchart LR
   `100.82.170.74:5432`입니다. DAG가 쓰는 Airflow Connection `finance`도 클러스터 안 주소를 가리킵니다.
   DB는 tailnet과 클러스터 안에서만 열립니다(집 LAN에서도 닫힘).
 - **Celery broker.** Redis 대신 Valkey(`valkey.database.svc.cluster.local:6379/15`)입니다.
-- **첨부 파일과 로그.** `/opt/airflow/files`와 `/opt/airflow/logs`는 NAS의 NFS 폴더(`K3S/airflow-files`,
-  `K3S/airflow-logs`)입니다. 로그는 차트의 log groomer가 30일 지난 것을 지웁니다.
-- **Airflow UI.** https://airflow.playhub.kr, 로그인은 Authentik SSO입니다(tailnet 전용). 옛 로컬 계정은 쓰지 않습니다.
+- **첨부 파일.** homelab RustFS(S3)의 버킷 `finance`입니다. 키는 `document_attachment.storage_path` 그대로이고,
+  접속 정보는 `FILE_STORE_S3_ENDPOINT`·`FILE_STORE_S3_BUCKET`·`FILE_STORE_S3_ACCESS_KEY_ID`·`FILE_STORE_S3_SECRET_ACCESS_KEY`
+  (Secret `airflow/airflow-file-store`)입니다. 2026-12-13에 NAS NFS(`K3S/airflow-files`)에서 같은 키로 옮겼습니다.
+- **로그.** `/opt/airflow/logs`는 NAS의 NFS 폴더(`K3S/airflow-logs`)입니다. 차트의 log groomer가 30일 지난 것을 지웁니다.
+- **Airflow UI.** https://airflow.playhub.kr(tailnet 전용), 로그인은 Airflow 계정입니다(SSO는 2026-12-13에 걷어냄).
 - **마이그레이션.** 운영 DB에 적용할 때는 개발 PC(tailnet)의 `config.yaml`에서 migration이 켜진 alias의 `url`을
   `100.82.170.74:5432`(운영 계정)로 두고 평소처럼 `just migrate upgrade head`를 실행합니다.
 

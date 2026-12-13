@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import Table
 
 from apps.models.content import DocumentAttachment as AttachmentModel
+from modules.collectors.document.file_store import DirectoryFileStore
 from modules.collectors.document.pdf import (
     MARGIN_BAND_RATIO,
     MAX_TABLE_CELL_CHARS,
@@ -192,7 +193,7 @@ def test_a_real_pdf_gives_page_markers_and_one_copy_of_the_table(tmp_path):
     """표 셀의 글자를 본문과 표에 두 번 담지 않는다."""
     digest = report_pdf(tmp_path / "probe.pdf")
 
-    result = AttachmentPdfParser(tmp_path).parse(candidate())
+    result = AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate())
 
     assert result.status == "ok"
     # 저장이 이 값으로 행의 sha256을 대조한다. 파싱 전에 따로 대조하지 않는다.
@@ -221,7 +222,7 @@ def test_an_image_only_page_is_counted_and_never_rendered(tmp_path):
     document.save(path)
     document.close()
 
-    result = AttachmentPdfParser(tmp_path).parse(candidate("scan.pdf"))
+    result = AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate("scan.pdf"))
 
     assert result.status == "ok"
     assert result.page_count == 1
@@ -239,7 +240,7 @@ def test_an_encrypted_pdf_is_settled_as_unsupported(tmp_path):
     document.save(path, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="pw", owner_pw="pw")
     document.close()
 
-    result = AttachmentPdfParser(tmp_path).parse(candidate("locked.pdf"))
+    result = AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate("locked.pdf"))
 
     # 다시 열어도 같은 답이라 확정하고 큐에서 뺀다.
     assert result.status == "unsupported"
@@ -251,7 +252,7 @@ def test_a_settled_bad_file_carries_why_it_could_not_be_read(tmp_path):
     path = tmp_path / "broken.pdf"
     path.write_bytes(b"%PDF-1.7 this is not really a pdf")
 
-    result = AttachmentPdfParser(tmp_path).parse(candidate("broken.pdf"))
+    result = AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate("broken.pdf"))
 
     assert result.status == "failed"
     # 제공처가 낸 문장을 그대로 싣는다. 뭉개면 무엇이 났는지 가릴 단서가 사라진다.
@@ -266,7 +267,7 @@ def test_an_encrypted_file_says_so_in_its_reason(tmp_path):
     document.save(path, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="pw", owner_pw="pw")
     document.close()
 
-    result = AttachmentPdfParser(tmp_path).parse(candidate("locked.pdf"))
+    result = AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate("locked.pdf"))
 
     assert result.status == "unsupported"
     assert result.reason == "the file is password protected"
@@ -275,14 +276,14 @@ def test_an_encrypted_file_says_so_in_its_reason(tmp_path):
 def test_a_readable_file_has_no_reason(tmp_path):
     report_pdf(tmp_path / "probe.pdf")
 
-    assert AttachmentPdfParser(tmp_path).parse(candidate()).reason is None
+    assert AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate()).reason is None
 
 
 def test_a_file_that_is_not_a_pdf_is_settled_as_failed(tmp_path):
     path = tmp_path / "broken.pdf"
     path.write_bytes(b"%PDF-1.7 this is not really a pdf")
 
-    result = AttachmentPdfParser(tmp_path).parse(candidate("broken.pdf"))
+    result = AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate("broken.pdf"))
 
     assert result.status == "failed"
     assert result.text is None
@@ -291,7 +292,7 @@ def test_a_file_that_is_not_a_pdf_is_settled_as_failed(tmp_path):
 def test_a_missing_file_raises_so_the_next_run_picks_it_up_again(tmp_path):
     """되돌릴 수 있는 실패에는 상태를 남기지 않는다."""
     with pytest.raises(FileNotFoundError):
-        AttachmentPdfParser(tmp_path).parse(candidate("gone.pdf"))
+        AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate("gone.pdf"))
 
 
 def test_storing_fills_the_columns_the_model_has():
@@ -499,7 +500,7 @@ def test_a_real_report_drops_its_running_header_and_page_numbers(tmp_path):
     document.save(path)
     document.close()
 
-    result = AttachmentPdfParser(tmp_path).parse(candidate("framed.pdf"))
+    result = AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate("framed.pdf"))
 
     assert result.text is not None
     assert "한화리서치" not in result.text
@@ -538,7 +539,7 @@ def test_index_tabs_never_reach_the_extracted_text(tmp_path):
     document.save(path)
     document.close()
 
-    result = AttachmentPdfParser(tmp_path).parse(candidate("tabbed.pdf"))
+    result = AttachmentPdfParser(DirectoryFileStore(tmp_path)).parse(candidate("tabbed.pdf"))
 
     assert result.text is not None
     assert "본문 첫 문단이다." in result.text

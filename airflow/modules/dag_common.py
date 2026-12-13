@@ -24,6 +24,7 @@ from airflow.sdk import Param, Variable
 from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
 from pydantic import SecretStr
 
+from modules.collectors.document.file_store import DEFAULT_FILE_ROOT, DirectoryFileStore, FileStore, S3FileStore
 from modules.collectors.kis import KisHTTPError, access_token
 from modules.market_session import krx_open_day, us_equity_open_day
 from modules.period import (
@@ -72,6 +73,26 @@ def require_env(name: str) -> str:
     if not value:
         raise AirflowFailException(f"{name} is required")
     return value
+
+
+def file_store() -> FileStore:
+    """첨부 저장소. `FILE_STORE_S3_BUCKET`이 있으면 S3(운영 k3s), 없으면 마운트한 디렉터리(로컬 compose).
+
+    둘 다 없으면 즉시 실패다. 조용히 넘기면 첨부가 한 건도 안 남는데 태스크는 성공으로 보인다.
+    """
+    bucket = os.environ.get("FILE_STORE_S3_BUCKET")
+    if bucket:
+        return S3FileStore(
+            bucket,
+            require_env("FILE_STORE_S3_ENDPOINT"),
+            require_env("FILE_STORE_S3_ACCESS_KEY_ID"),
+            SecretStr(require_env("FILE_STORE_S3_SECRET_ACCESS_KEY")),
+        )
+    if not DEFAULT_FILE_ROOT.is_dir():
+        raise AirflowFailException(
+            f"{DEFAULT_FILE_ROOT} is not mounted and FILE_STORE_S3_BUCKET is not set; configure a file store first"
+        )
+    return DirectoryFileStore(DEFAULT_FILE_ROOT)
 
 
 def kis_credentials() -> tuple[SecretStr, SecretStr]:

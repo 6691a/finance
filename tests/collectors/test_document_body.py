@@ -1,6 +1,7 @@
 import hashlib
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Self
 
 import pytest
@@ -27,6 +28,7 @@ from modules.collectors.document.body import (
     pending_bodies,
 )
 from modules.collectors.document.documents import DocumentGoneError, DocumentPayloadError
+from modules.collectors.document.file_store import DirectoryFileStore
 
 FETCHED_AT = datetime(2026, 8, 30, 9, 15, tzinfo=UTC)
 
@@ -354,7 +356,7 @@ def test_a_source_without_a_document_url_is_settled_without_a_request(monkeypatc
 
     monkeypatch.setattr("modules.collectors.document.body.fetch_url", explode)
 
-    result = DocumentBodyCollector().collect(
+    result = DocumentBodyCollector(DirectoryFileStore(Path("unused"))).collect(
         BodyCandidate(id=1, source_slug="krx", canonical_url="https://open.krx.co.kr/x.jsp?noti_no=1")
     )
 
@@ -368,7 +370,7 @@ def test_a_page_whose_body_lives_in_an_attachment_is_marked_attachment_only(monk
         "modules.collectors.document.body.fetch_url", lambda *args, **kwargs: next(responses)
     )
 
-    result = DocumentBodyCollector(tmp_path).collect(
+    result = DocumentBodyCollector(DirectoryFileStore(tmp_path)).collect(
         BodyCandidate(id=7, source_slug="boj", canonical_url="https://www.boj.or.jp/a.htm")
     )
 
@@ -378,7 +380,7 @@ def test_a_page_whose_body_lives_in_an_attachment_is_marked_attachment_only(monk
 
     # 파일은 별도 요청이다. 그 실패가 본문 저장을 되돌리지 않게 나뉘어 있다.
     candidate = BodyCandidate(id=7, source_slug="boj", canonical_url="https://www.boj.or.jp/a.htm")
-    attachment = DocumentBodyCollector(tmp_path).download(candidate, result.file_urls[0], 0, FETCHED_AT)
+    attachment = DocumentBodyCollector(DirectoryFileStore(tmp_path)).download(candidate, result.file_urls[0], 0, FETCHED_AT)
     stored = tmp_path / attachment.storage_path
     assert stored.read_bytes() == b"%PDF-1.7 x"
     assert stored.suffix == ".pdf"
@@ -396,7 +398,7 @@ def test_a_document_url_that_is_itself_a_file_is_never_read_as_body(monkeypatch,
         lambda *args, **kwargs: FakeResponse(b"%PDF-1.7 " + b"x" * 5000, {"content-type": "application/pdf"}),
     )
 
-    result = DocumentBodyCollector(tmp_path).collect(
+    result = DocumentBodyCollector(DirectoryFileStore(tmp_path)).collect(
         BodyCandidate(id=91547, source_slug="boj", canonical_url="https://www.boj.or.jp/en/mopo/outlook/g.pdf")
     )
 
@@ -423,7 +425,7 @@ def test_a_page_with_neither_body_nor_attachment_is_empty_not_a_failure(monkeypa
         lambda *args, **kwargs: FakeResponse(page("<p>짧다</p>").encode()),
     )
 
-    result = DocumentBodyCollector(tmp_path).collect(
+    result = DocumentBodyCollector(DirectoryFileStore(tmp_path)).collect(
         BodyCandidate(id=8, source_slug="census", canonical_url="https://www.census.gov/i.html")
     )
 
@@ -444,7 +446,7 @@ def test_the_download_path_is_the_document_folder(monkeypatch, tmp_path):
     )
     candidate = BodyCandidate(id=1042, source_slug="boj", canonical_url="https://www.boj.or.jp/a.htm")
 
-    attachment = DocumentBodyCollector(tmp_path).download(candidate, "https://x.example/a.pdf", 0, FETCHED_AT)
+    attachment = DocumentBodyCollector(DirectoryFileStore(tmp_path)).download(candidate, "https://x.example/a.pdf", 0, FETCHED_AT)
 
     assert attachment.storage_path == "documents/boj/1042/0.pdf"
     assert (tmp_path / attachment.storage_path).read_bytes() == b"%PDF-1.7"
@@ -461,7 +463,7 @@ def test_every_attachment_of_one_document_lands_in_the_same_folder(monkeypatch, 
         lambda *args, **kwargs: FakeResponse(b"x", {"Content-Type": "application/pdf"}),
     )
     candidate = BodyCandidate(id=225621, source_slug="fss", canonical_url="https://www.fss.or.kr/v.do")
-    collector = DocumentBodyCollector(tmp_path)
+    collector = DocumentBodyCollector(DirectoryFileStore(tmp_path))
 
     paths = [collector.download(candidate, f"https://x.example/{index}.pdf", index).storage_path for index in range(3)]
 
@@ -483,7 +485,7 @@ def test_two_documents_pointing_at_one_file_each_keep_their_own_copy(monkeypatch
         "modules.collectors.document.body.fetch_url",
         lambda *args, **kwargs: FakeResponse(b"same bytes", {"Content-Type": "application/pdf"}),
     )
-    collector = DocumentBodyCollector(tmp_path)
+    collector = DocumentBodyCollector(DirectoryFileStore(tmp_path))
     first = collector.download(
         BodyCandidate(id=1, source_slug="boj", canonical_url="https://a"), "https://x.example/a.pdf", 0
     )
@@ -505,7 +507,7 @@ def test_the_filename_prefers_what_the_provider_declared(monkeypatch, tmp_path):
     )
 
     candidate = BodyCandidate(id=9, source_slug="fss", canonical_url="https://www.fss.or.kr/v.do")
-    attachment = DocumentBodyCollector(tmp_path).download(
+    attachment = DocumentBodyCollector(DirectoryFileStore(tmp_path)).download(
         candidate, "https://x.example/fileDown.do?id=1", 0, FETCHED_AT
     )
 

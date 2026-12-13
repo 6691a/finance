@@ -190,7 +190,7 @@ uv run ruff check apps airflow migrations tests
 | `airflow/sql/` | `/opt/airflow/sql` |
 | `airflow/plugins/` | `/opt/airflow/plugins` |
 | `airflow/config/` | `/opt/airflow/config` |
-| `airflow/files/` | `/opt/airflow/files` — **코드가 아니라 데이터**(첨부 파일) |
+| `airflow/files/` | `/opt/airflow/files` — **코드가 아니라 데이터**(첨부 파일, 로컬 compose 전용. 운영은 S3 — `dag_common.file_store`) |
 
 Airflow는 `apps/`, `../apps/core/`, `migrations/`를 보지 못한다. DAG가 실행 시점에 import하는 코드는
 전부 `airflow/` 아래 있어야 한다.

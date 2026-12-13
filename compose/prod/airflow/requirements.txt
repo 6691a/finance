@@ -1,6 +1,6 @@
 # DAG 런타임에만 필요한 추가 패키지. 이미지 빌드에서 설치한다.
 # Airflow 3.3.0 이미지에 이미 들어 있는 것은 여기 적지 않는다:
-# apache-airflow-providers-postgres, psycopg2-binary, pydantic.
+# apache-airflow-providers-postgres, psycopg2-binary, pydantic, boto3(첨부 저장소 S3, amazon provider가 싣는다).
 # 쓰지 않는다는 뜻이 아니다. 모든 DAG가 PostgresHook을 쓰지만 베이스 이미지가 6.8.0을
 # 싣고 오므로 여기 적으면 constraints와 부딪히기만 한다.
 #

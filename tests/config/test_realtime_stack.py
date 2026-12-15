@@ -6,6 +6,8 @@
 
 from pathlib import Path
 
+from packaging.requirements import Requirement
+
 LOCAL = Path("compose/local/realtime")
 PROD = Path("compose/prod")
 
@@ -21,6 +23,14 @@ def payload_lines(path: Path) -> list[str]:
 
 def test_requirements_are_identical_between_local_and_prod():
     assert payload_lines(LOCAL / "requirements.txt") == payload_lines(PROD / "requirements.txt")
+
+
+def test_realtime_sentry_supports_send_default_pii():
+    """운영 이미지를 다시 빌드해도 send_default_pii를 제거한 SDK 3.x가 설치되지 않아야 한다."""
+    requirements = [Requirement(line) for line in payload_lines(PROD / "requirements.txt")]
+    sentry = next(req for req in requirements if req.name == "sentry-sdk")
+    assert "2.75.0" in sentry.specifier
+    assert "3.1.0" not in sentry.specifier
 
 
 def test_dockerfiles_are_identical_between_local_and_prod():
